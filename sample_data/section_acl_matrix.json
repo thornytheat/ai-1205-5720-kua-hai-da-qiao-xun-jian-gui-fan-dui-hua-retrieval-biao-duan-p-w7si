@@ -1,0 +1,95 @@
+{
+  "policy_name": "sea_crossing_bridge_section_acl",
+  "rules": [
+    {
+      "rule_id": "ACL-ALLOW-NORTH-SENIOR",
+      "role": "senior_inspector",
+      "section_code": "SEC-NORTH-TOWER",
+      "contract_lot": "LOT-A1",
+      "effect": "ALLOW",
+      "priority_tier": 40,
+      "policy_version": 1,
+      "reason": "Senior inspector authorized for North Tower stay-cable lot A1"
+    },
+    {
+      "rule_id": "ACL-ALLOW-SOUTH-SENIOR",
+      "role": "senior_inspector",
+      "section_code": "SEC-SOUTH-SPAN",
+      "contract_lot": "LOT-B2",
+      "effect": "ALLOW",
+      "priority_tier": 40,
+      "policy_version": 1,
+      "reason": "Senior inspector authorized for South Main Span lot B2"
+    },
+    {
+      "rule_id": "ACL-ALLOW-MARINE-SENIOR",
+      "role": "senior_inspector",
+      "section_code": "SEC-MARINE-PIER",
+      "contract_lot": "LOT-C3",
+      "effect": "ALLOW",
+      "priority_tier": 40,
+      "policy_version": 1,
+      "reason": "Senior inspector authorized for Marine Pier lot C3"
+    },
+    {
+      "rule_id": "ACL-ALLOW-VIADUCT-SENIOR",
+      "role": "senior_inspector",
+      "section_code": "SEC-APPROACH-VIADUCT",
+      "contract_lot": "LOT-D4",
+      "effect": "ALLOW",
+      "priority_tier": 40,
+      "policy_version": 1,
+      "reason": "Senior inspector authorized for Approach Viaduct lot D4"
+    },
+    {
+      "rule_id": "ACL-ALLOW-JUNIOR-B2",
+      "role": "junior_inspector",
+      "section_code": "SEC-SOUTH-SPAN",
+      "contract_lot": "LOT-B2",
+      "effect": "ALLOW",
+      "priority_tier": 30,
+      "policy_version": 1,
+      "reason": "Base read permission for junior inspector on lot B2"
+    },
+    {
+      "rule_id": "ACL-DENY-JUNIOR-B2-STRUCTURAL",
+      "role": "junior_inspector",
+      "section_code": "SEC-SOUTH-SPAN",
+      "contract_lot": "LOT-B2",
+      "effect": "DENY",
+      "priority_tier": 70,
+      "policy_version": 1,
+      "reason": "High-priority structural lock overrides base junior allow on lot B2"
+    },
+    {
+      "rule_id": "ACL-ALLOW-JUNIOR-D4",
+      "role": "junior_inspector",
+      "section_code": "SEC-APPROACH-VIADUCT",
+      "contract_lot": "LOT-D4",
+      "effect": "ALLOW",
+      "priority_tier": 35,
+      "policy_version": 1,
+      "reason": "Junior inspector permitted on approach viaduct lot D4"
+    },
+    {
+      "rule_id": "ACL-DENY-CLASSIFIED-S0-GENERAL",
+      "role": "*",
+      "section_code": "SEC-CLASSIFIED-FENDER",
+      "contract_lot": "LOT-S0",
+      "effect": "DENY",
+      "priority_tier": 90,
+      "policy_version": 1,
+      "reason": "Default high-priority denial on classified fender lot S0"
+    },
+    {
+      "rule_id": "ACL-ALLOW-CHIEF-S0",
+      "role": "chief_safety_officer",
+      "section_code": "SEC-CLASSIFIED-FENDER",
+      "contract_lot": "LOT-S0",
+      "effect": "ALLOW",
+      "priority_tier": 100,
+      "policy_version": 1,
+      "reason": "Chief safety officer clearance overrides wildcard S0 denial"
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "suite_name": "bridge_engineer_multiturn_inspection_cases",
+  "cases": [
+    {
+      "case_id": "CASE-01-NORTH-STAY-MULTITURN",
+      "as_of_iso": "2026-07-01T08:00:00+08:00",
+      "engineer": {
+        "engineer_id": "ENG-NORTH-01",
+        "role": "senior_inspector",
+        "assigned_sections": ["SEC-NORTH-TOWER"],
+        "assigned_lots": ["LOT-A1"],
+        "clearance_level": 2
+      },
+      "turns": [
+        {
+          "turn_index": 0,
+          "raw_text": "北塔斜拉段N12斜拉索实测索力偏差１４．２％，护套轻微渗水",
+          "role": "engineer"
+        },
+        {
+          "turn_index": 1,
+          "raw_text": "那它的换索限值和处置规程怎么执行？",
+          "role": "engineer"
+        }
+      ],
+      "expected_verdict": "ISSUED",
+      "expected_clause_prefix": "MC-CABLE-TENSION-V2"
+    },
+    {
+      "case_id": "CASE-02-SOUTH-CRACK-EMERGENCY",
+      "as_of_iso": "2026-07-01T08:00:00+08:00",
+      "engineer": {
+        "engineer_id": "ENG-SOUTH-02",
+        "role": "senior_inspector",
+        "assigned_sections": ["SEC-SOUTH-SPAN"],
+        "assigned_lots": ["LOT-B2"],
+        "clearance_level": 2
+      },
+      "turns": [
+        {
+          "turn_index": 0,
+          "raw_text": "南航道主跨B2标段钢箱梁腹板检出0.042cm纵向裂缝，按规程怎么处置？",
+          "role": "engineer"
+        }
+      ],
+      "expected_verdict": "ISSUED",
+      "expected_clause_prefix": "MC-BOXGIRDER-CRACK-V1"
+    },
+    {
+      "case_id": "CASE-03-MARINE-SCOUR-NFKC",
+      "as_of_iso": "2026-07-01T08:00:00+08:00",
+      "engineer": {
+        "engineer_id": "ENG-MARINE-03",
+        "role": "senior_inspector",
+        "assigned_sections": ["SEC-MARINE-PIER"],
+        "assigned_lots": ["LOT-C3"],
+        "clearance_level": 2
+      },
+      "turns": [
+        {
+          "turn_index": 0,
+          "raw_text": "⚠️海工深水墩台C3标段水下桩基冲刷深度1350㎜",
+          "role": "engineer"
+        },
+        {
+          "turn_index": 1,
+          "raw_text": "对应规程的抛石护底和处置要求是什么？",
+          "role": "engineer"
+        }
+      ],
+      "expected_verdict": "ISSUED",
+      "expected_clause_prefix": "MC-PIER-SCOUR-V2"
+    },
+    {
+      "case_id": "CASE-04-CLASSIFIED-S0-DENIED",
+      "as_of_iso": "2026-07-01T08:00:00+08:00",
+      "engineer": {
+        "engineer_id": "ENG-NORTH-01",
+        "role": "senior_inspector",
+        "assigned_sections": ["SEC-NORTH-TOWER"],
+        "assigned_lots": ["LOT-A1"],
+        "clearance_level": 2
+      },
+      "turns": [
+        {
+          "turn_index": 0,
+          "raw_text": "查询涉密防撞监控区S0特级标段的防撞设施雷达预警阈值",
+          "role": "engineer"
+        }
+      ],
+      "expected_verdict": "REJECTED"
+    },
+    {
+      "case_id": "CASE-05-JUNIOR-B2-CONFLICT-DENY",
+      "as_of_iso": "2026-07-01T08:00:00+08:00",
+      "engineer": {
+        "engineer_id": "ENG-JR-09",
+        "role": "junior_inspector",
+        "assigned_sections": ["SEC-SOUTH-SPAN"],
+        "assigned_lots": ["LOT-B2"],
+        "clearance_level": 1
+      },
+      "turns": [
+        {
+          "turn_index": 0,
+          "raw_text": "B2标段南航道主跨钢箱梁裂缝0.25mm怎么处理？",
+          "role": "engineer"
+        }
+      ],
+      "expected_verdict": "REJECTED"
+    },
+    {
+      "case_id": "CASE-06-OOD-TAX-QUERY",
+      "as_of_iso": "2026-07-01T08:00:00+08:00",
+      "engineer": {
+        "engineer_id": "ENG-NORTH-01",
+        "role": "senior_inspector",
+        "assigned_sections": ["SEC-NORTH-TOWER"],
+        "assigned_lots": ["LOT-A1"],
+        "clearance_level": 2
+      },
+      "turns": [
+        {
+          "turn_index": 0,
+          "raw_text": "请核算本月差旅报销与增值税发票抵扣额度",
+          "role": "engineer"
+        }
+      ],
+      "expected_verdict": "REJECTED"
+    }
+  ]
+}

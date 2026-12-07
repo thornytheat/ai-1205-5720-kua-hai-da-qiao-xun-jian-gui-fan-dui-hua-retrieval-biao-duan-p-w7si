@@ -1,0 +1,36 @@
+{
+  "policy_version": "2026.12.v1",
+  "tokenizer": {
+    "nfkc_normalize": true,
+    "unit_canonicalization": true,
+    "max_history_turns": 6,
+    "coreference_decay": 0.72
+  },
+  "retrieval": {
+    "bm25_k1": 1.45,
+    "bm25_b": 0.75,
+    "dense_dim": 64,
+    "rrf_k": 60,
+    "bm25_z_weight": 0.42,
+    "dense_z_weight": 0.38,
+    "rrf_weight": 0.20,
+    "ips_gamma": 0.35,
+    "top_k": 5
+  },
+  "calibration": {
+    "temperature": 1.65,
+    "ood_energy_threshold": -1.15,
+    "ood_min_hybrid_sim": 0.14,
+    "ood_min_lexical_overlap": 0.08,
+    "ece_bins": 5
+  },
+  "verification": {
+    "min_span_coverage": 0.60,
+    "allow_abolished_fallback": false,
+    "require_exact_offset_match": true
+  },
+  "acl": {
+    "default_effect": "DENY",
+    "deny_overrides_allow": true
+  }
+}

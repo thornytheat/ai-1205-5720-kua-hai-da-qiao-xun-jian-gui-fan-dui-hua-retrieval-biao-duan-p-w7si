@@ -1,0 +1,17 @@
+services:
+  bridge-inspect-rag:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-18620}:8000"
+    environment:
+      PYTHONPATH: /app/src
+      BRIDGE_RAG_CONFIG: /app/configs/bridge_rag_policy.json
+      BRIDGE_RAG_DATA_DIR: /app/sample_data
+      BRIDGE_RAG_DB_PATH: /tmp/bridge_inspect_rag.sqlite3
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
