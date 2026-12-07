@@ -7,7 +7,14 @@ import os
 from pathlib import Path
 from typing import Any, Sequence
 
-from bridge_inspect_rag.bridge_doc_ledger import BridgeDocLedgerService, LedgerMutationReceipt
+from bridge_inspect_rag.bridge_doc_ledger import (
+    BridgeDocLedgerService,
+    LedgerMutationReceipt,
+    LedgerSnapshotState,
+    RepealMutationReceipt,
+    RepealOrder,
+    ReviewQueueReport,
+)
 from bridge_inspect_rag.bridge_section_acl import BridgeSectionAclService, EngineerIdentity
 from bridge_inspect_rag.cable_stay_resolver import CableStayResolverService, QueryTurn
 from bridge_inspect_rag.core import (
@@ -63,6 +70,9 @@ class BridgeInspectionPipeline:
             retriever_service=self.retriever,
             receipt_service=self.receipts,
         )
+        # Let reconciliation embed the repeal-driven review queue (M6 adjudicates, M7
+        # reports it) without introducing an M7 -> M6 import cycle.
+        self.receipts.review_queue_provider = lambda: self.ledger.build_review_queue().to_dict()
         if auto_seed:
             self.seed_from_directory(self.data_dir)
 
@@ -92,9 +102,22 @@ class BridgeInspectionPipeline:
     ) -> PipelineAuditReceipt:
         """Execute full pre-filtered conversational bridge RAG and persist an audit receipt."""
         resolved_query = self.resolver.resolve_dialogue(turns)
-        snap = self.ledger.snapshot_state()
-        raw_clauses = self.store.list_manual_clauses()
-        raw_rules = self.store.list_acl_rules()
+        # One read-transaction snapshot for epoch versions + clauses + ACL rules so a
+        # concurrent ledger commit can never mix a recorded epoch version with evidence
+        # from a different generation (receipt version == actual cited content).
+        snapshot = self.store.load_ledger_snapshot()
+        m_state = snapshot["manual"]
+        a_state = snapshot["acl"]
+        snap = LedgerSnapshotState(
+            manual_version=int(m_state["version"]),
+            manual_epoch_hash=str(m_state["epoch_hash"]),
+            acl_version=int(a_state["version"]),
+            acl_epoch_hash=str(a_state["epoch_hash"]),
+            clause_count=len(snapshot["clauses"]),
+            acl_rule_count=len(snapshot["rules"]),
+        )
+        raw_clauses = snapshot["clauses"]
+        raw_rules = snapshot["rules"]
 
         candidate_targets = sorted(
             {(str(c.get("section_code", "*")), str(c.get("contract_lot", "*"))) for c in raw_clauses}
@@ -110,6 +133,7 @@ class BridgeInspectionPipeline:
             clauses=raw_clauses,
             as_of_iso=as_of_iso,
             manual_epoch_hash=snap.manual_epoch_hash,
+            manual_epoch_version=snap.manual_version,
         )
         retrieval_report = self.retriever.retrieve(
             resolved_query=resolved_query,
@@ -184,6 +208,105 @@ class BridgeInspectionPipeline:
             actor=actor,
             reason=reason,
         )
+
+    # ------------------------------------------------------------------ #
+    # Repeal orders (废止单补录/撤回) and prior-work-order review queue
+    # ------------------------------------------------------------------ #
+
+    def record_repeal_order(
+        self,
+        order: RepealOrder | dict[str, Any],
+        expected_version: int | None = None,
+    ) -> RepealMutationReceipt:
+        """Back-fill a repeal order; identical retries take effect exactly once."""
+        return self.ledger.record_repeal_order(order, expected_version=expected_version)
+
+    def backfill_repeal_order(
+        self,
+        order: RepealOrder | dict[str, Any],
+        expected_version: int | None = None,
+    ) -> RepealMutationReceipt:
+        return self.ledger.backfill_repeal_order(order, expected_version=expected_version)
+
+    def withdraw_repeal_order(
+        self,
+        order_id: str,
+        actor: str = "safety_director",
+        reason: str = "repeal_order_withdrawn",
+        expected_version: int | None = None,
+    ) -> RepealMutationReceipt:
+        """Withdraw a repeal order; the review queue recomputes from effective regulations."""
+        return self.ledger.withdraw_repeal_order(
+            order_id, actor=actor, reason=reason, expected_version=expected_version
+        )
+
+    def list_repeal_orders(self, status: str | None = None) -> list[RepealOrder]:
+        return self.ledger.list_repeal_orders(status=status)
+
+    def get_repeal_order(self, order_id: str) -> RepealOrder | None:
+        return self.ledger.get_repeal_order(order_id)
+
+    def review_queue(
+        self,
+        include_subsequent: bool = False,
+        limit: int = 200,
+    ) -> ReviewQueueReport:
+        """Adjudicate which historical disposition work orders need re-review."""
+        return self.ledger.build_review_queue(
+            include_subsequent=include_subsequent, limit=limit
+        )
+
+    def build_review_queue(
+        self,
+        include_subsequent: bool = False,
+        limit: int = 200,
+        now_iso: str | None = None,
+    ) -> ReviewQueueReport:
+        return self.ledger.build_review_queue(
+            include_subsequent=include_subsequent, limit=limit, now_iso=now_iso
+        )
+
+    def list_review_queue(
+        self,
+        include_subsequent: bool = False,
+        limit: int = 200,
+    ) -> ReviewQueueReport:
+        return self.ledger.list_review_queue(include_subsequent=include_subsequent, limit=limit)
+
+    def adjudicate_review_queue(
+        self,
+        include_subsequent: bool = False,
+        limit: int = 200,
+        now_iso: str | None = None,
+    ) -> ReviewQueueReport:
+        return self.ledger.adjudicate_review_queue(
+            include_subsequent=include_subsequent, limit=limit, now_iso=now_iso
+        )
+
+    def list_review_required_work_orders(
+        self,
+        include_subsequent: bool = False,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        return self.ledger.list_review_required_work_orders(
+            include_subsequent=include_subsequent, limit=limit
+        )
+
+    def reconcile_snapshot(self, limit: int = 100) -> dict[str, Any]:
+        """Reconcile receipts together with the derived repeal review queue."""
+        report = self.receipts.reconcile_receipts(limit=limit)
+        return report.to_dict()
+
+    def get_receipt(self, receipt_id: str) -> dict[str, Any] | None:
+        """Retrieve an original issuance record (receipt/work-order) for traceability."""
+        return self.store.get_receipt(receipt_id)
+
+    def verify_receipt_evidence(self, receipt: dict[str, Any] | str) -> dict[str, Any]:
+        return self.ledger.verify_receipt_evidence(receipt)
+
+    def reproduce_receipt_judgment(self, receipt: dict[str, Any] | str) -> dict[str, Any]:
+        """Reproduce the then-judgment basis for shift handover."""
+        return self.ledger.reproduce_receipt_judgment(receipt)
 
     def run_demo_suite(self, data_dir: str | Path | None = None) -> dict[str, Any]:
         """Run realistic multi-turn bridge engineer cases from sample_data/ and summarize receipts."""

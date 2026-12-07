@@ -178,6 +178,20 @@ def commit_manual_clauses(
                     json.dumps({"affected_ids": affected, "reason": reason}, ensure_ascii=False),
                 ),
             )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO manual_epoch_history
+                    (version, epoch_hash, created_at, source_event, clauses_json)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    new_version,
+                    new_hash,
+                    now,
+                    "PUBLISH_MANUAL_CLAUSES",
+                    json.dumps(all_clauses, ensure_ascii=False, sort_keys=True),
+                ),
+            )
             conn.execute("COMMIT;")
         except Exception:
             try:
@@ -266,6 +280,20 @@ def commit_clause_revocation(
                     actor,
                     now,
                     json.dumps({"clause_id": clause_id, "effective_to": effective_to, "reason": reason}, ensure_ascii=False),
+                ),
+            )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO manual_epoch_history
+                    (version, epoch_hash, created_at, source_event, clauses_json)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    new_version,
+                    new_hash,
+                    now,
+                    "REVOKE_MANUAL_CLAUSE",
+                    json.dumps(all_clauses, ensure_ascii=False, sort_keys=True),
                 ),
             )
             conn.execute("COMMIT;")

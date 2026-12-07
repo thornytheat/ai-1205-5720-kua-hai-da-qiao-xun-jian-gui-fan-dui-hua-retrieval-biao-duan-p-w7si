@@ -15,6 +15,7 @@
 | `病害引文核验出单` | 校验查询偏移与条文引文区间完全吻合，并依据告警/危急阈值生成处置单 | `src/bridge_inspect_rag/defect_cite_verifier/cite_verifier.py` `src/bridge_inspect_rag/defect_cite_verifier/contracts.py` `src/bridge_inspect_rag/defect_cite_verifier/service.py` | `tests/test_defect_cite_verifier.py` |
 | `规程版本账本传播` | 基于 SQLite WAL 乐观锁发布/废止规程或变更 ACL，并联动失效 M2/M3/M4 缓存 | `src/bridge_inspect_rag/bridge_doc_ledger/doc_epoch_wal.py` `src/bridge_inspect_rag/bridge_doc_ledger/contracts.py` `src/bridge_inspect_rag/bridge_doc_ledger/service.py` | `tests/test_bridge_doc_ledger.py` |
 | `巡检审计回执对账` | 持久化防篡改 SHA-256 巡检回执、账本事件日志并核验零废止条文泄露 | `src/bridge_inspect_rag/inspect_rag_receipt/rag_receipt.py` `src/bridge_inspect_rag/inspect_rag_receipt/contracts.py` `src/bridge_inspect_rag/inspect_rag_receipt/service.py` | `tests/test_inspect_rag_receipt.py` |
+| 废止单补录与既往工单复核 | 废止单按 `order_id` 幂等落账（并发重试仅一次生效）、撤回时按全部关联单据重算条文状态；以工单判定时点 `as_of_iso` 对照当前有效半开区间裁定复核清单；回执记录 `manual_epoch_version` 并由 `manual_epoch_history` 快照核验版本-证据一致、复现当时判定 | `src/bridge_inspect_rag/bridge_doc_ledger/repeal_contracts.py` `repeal_wal.py` `review_queue.py` | `tests/test_repeal_review_queue.py` |
 
 ## 关键工程约束与不变量
 
@@ -28,3 +29,5 @@
 | INV-06 | 文本含全角单位 `１４．２％`、`㎜`、Emoji `⚠️` 及组合重音符 `e\u0301`：按码点簇映射 `norm_to_raw` 偏移表，保证每个归一化 Token 精确切片回原文 | `src/bridge_inspect_rag/cable_stay_resolver/stay_query_lexer.py:82` | `tests/test_cable_stay_resolver.py::TestCableStayResolver::test_nfkc_emoji_and_combining_marks_offset_alignment` |
 | INV-07 | BM25 与余弦相似度量纲不同直接相加，头部条文垄断排序：Welford 单趟 Z-Score 标准化 + RRF 倒数秩融合 + IPS 逆倾向加权纠偏 | `src/bridge_inspect_rag/span_hybrid_retriever/span_retriever.py:213` | `tests/test_span_hybrid_retriever.py::TestSpanHybridRetriever::test_rrf_zscore_scale_invariance_100x_bm25` |
 | INV-08 | 规程发布撤销或桥区 ACL 变更后下游索引与决策缓存仍返回陈旧结果：账本提交后联动清空 `bridge_section_acl`、`manual_epoch_pruner` 与 `span_hybrid_retriever` 缓存并用 `epoch_hash + cfg_hash` 键控 | `src/bridge_inspect_rag/bridge_doc_ledger/service.py:51` | `tests/test_bridge_doc_ledger.py::TestBridgeDocLedger::test_publish_and_acl_update_propagate_cache_invalidation` |
+| INV-09 | 同一废止单重试/并发补录重复生效：`repeal_orders.order_id` 主键 + `BEGIN IMMEDIATE` 先查后写 + 效应指纹，相同重试回传 `idempotent_replay` 且版本/事件不递增，不同指纹返回 409 | `src/bridge_inspect_rag/bridge_doc_ledger/repeal_wal.py` | `tests/test_repeal_review_queue.py::TestRepealReviewQueue::test_concurrent_same_order_submission_applies_once` |
+| INV-10 | 倒填失效日早于工单签发导致旧处置失去依据：以回执 `as_of_iso` 与当前有效区间半开比较裁定 CRITICAL 复核清单；撤回后按实际有效规程重算且原回执可回查；并发读写下单读事务快照 + `manual_epoch_history` 保证回执规程版本与实际取证一致 | `src/bridge_inspect_rag/bridge_doc_ledger/review_queue.py` `core/bridge_sqlite.py` `pipeline.py` | `tests/test_repeal_review_queue.py` |

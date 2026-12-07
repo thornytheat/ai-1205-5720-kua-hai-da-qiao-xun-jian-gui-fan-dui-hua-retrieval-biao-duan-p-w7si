@@ -97,6 +97,7 @@ class EpochPruneReport:
     active_count: int = 0
     abolished_count: int = 0
     cache_hit: bool = False
+    manual_epoch_version: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -109,4 +110,5 @@ class EpochPruneReport:
             "active_count": self.active_count,
             "abolished_count": self.abolished_count,
             "cache_hit": self.cache_hit,
+            "manual_epoch_version": self.manual_epoch_version,
         }

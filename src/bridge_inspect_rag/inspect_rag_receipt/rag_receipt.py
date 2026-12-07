@@ -77,6 +77,7 @@ def build_pipeline_receipt(
         "engineer_id": acl_decision.engineer_id,
         "as_of_iso": epoch_report.as_of_iso,
         "manual_epoch_hash": epoch_report.manual_epoch_hash,
+        "manual_epoch_version": int(getattr(epoch_report, "manual_epoch_version", 0) or 0),
         "acl_epoch_hash": acl_decision.acl_epoch_hash,
         "index_epoch_key": retrieval_report.index_epoch_key,
         "verdict": work_order.verdict,
@@ -105,11 +106,20 @@ def build_pipeline_receipt(
         epoch_summary=epoch_summary,
         retrieval_summary=retrieval_summary,
         work_order=work_order.to_dict(),
+        manual_epoch_version=int(getattr(epoch_report, "manual_epoch_version", 0) or 0),
     )
 
 
-def reconcile_stored_receipts(store: BridgeSQLiteStore, limit: int = 100) -> ReceiptReconcileReport:
-    """Verify digest integrity and guarantee no pruned/abolished clause leaked into citations."""
+def reconcile_stored_receipts(
+    store: BridgeSQLiteStore,
+    limit: int = 100,
+    review_queue: dict[str, Any] | None = None,
+) -> ReceiptReconcileReport:
+    """Verify digest integrity and guarantee no pruned/abolished clause leaked into citations.
+
+    When a derived review-queue payload is supplied (adjudicated by M6 over repeal orders),
+    it is embedded in the report so reconciliation surfaces the needs-review work-order list.
+    """
     rows = store.list_receipts(limit=limit)
     issued = 0
     rejected = 0
@@ -158,6 +168,7 @@ def reconcile_stored_receipts(store: BridgeSQLiteStore, limit: int = 100) -> Rec
         digest_tampered_ids=tampered,
         abolished_citation_leaks=leaks,
         recent_ledger_events=len(events),
+        review_queue=review_queue or {},
     )
 
 

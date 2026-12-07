@@ -63,6 +63,9 @@ class ReasonCode(str, Enum):
     STALE_VERSION_CONFLICT = "STALE_VERSION_CONFLICT"
     CITATION_UNGROUNDED = "CITATION_UNGROUNDED"
     CACHE_INVALIDATED = "CACHE_INVALIDATED"
+    REPEAL_ORDER_CONFLICT = "REPEAL_ORDER_CONFLICT"
+    REPEAL_ORDER_NOT_FOUND = "REPEAL_ORDER_NOT_FOUND"
+    RECEIPT_NOT_FOUND = "RECEIPT_NOT_FOUND"
 
 
 class BridgeRagError(Exception):
@@ -93,6 +96,37 @@ class EpochConflictError(BridgeRagError):
 
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(ReasonCode.EPOCH_OVERLAP_CONFLICT.value, message, details)
+
+
+class RepealOrderNotFoundError(BridgeRagError):
+    """Raised when a repeal order (废止单) cannot be found by id."""
+
+    def __init__(self, order_id: str) -> None:
+        super().__init__(
+            ReasonCode.REPEAL_ORDER_NOT_FOUND.value,
+            f"Unknown repeal order: {order_id}",
+            {"order_id": order_id},
+        )
+        self.order_id = order_id
+
+
+class RepealOrderConflictError(BridgeRagError):
+    """Raised when a retried repeal order carries a different effect fingerprint."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(ReasonCode.REPEAL_ORDER_CONFLICT.value, message, details or {})
+
+
+class ReceiptNotFoundError(BridgeRagError):
+    """Raised when a referenced inspection receipt / work-order record is absent."""
+
+    def __init__(self, receipt_id: str) -> None:
+        super().__init__(
+            ReasonCode.RECEIPT_NOT_FOUND.value,
+            f"Unknown inspection receipt: {receipt_id}",
+            {"receipt_id": receipt_id},
+        )
+        self.receipt_id = receipt_id
 
 
 def compute_config_hash(payload: Any) -> str:
@@ -243,6 +277,27 @@ class BridgeSQLiteStore:
                     epoch_hash TEXT NOT NULL,
                     receipt_json TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS repeal_orders (
+                    order_id TEXT PRIMARY KEY,
+                    idempotency_key TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    invalidated_at TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    target_clause_ids TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    document_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS manual_epoch_history (
+                    version INTEGER PRIMARY KEY,
+                    epoch_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    source_event TEXT NOT NULL,
+                    clauses_json TEXT NOT NULL
+                );
                 """
             )
 
@@ -331,3 +386,104 @@ class BridgeSQLiteStore:
                 (limit,),
             ).fetchall()
         return [json.loads(r["receipt_json"]) for r in rows]
+
+    def get_receipt(self, receipt_id: str) -> dict[str, Any] | None:
+        """Fetch a single persisted inspection receipt / original issuance record by id."""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT receipt_json FROM audit_receipts WHERE receipt_id = ?",
+                (receipt_id,),
+            ).fetchone()
+        return json.loads(row["receipt_json"]) if row is not None else None
+
+    def get_manual_epoch_history(self, version: int) -> dict[str, Any] | None:
+        """Return the immutable full clause snapshot committed at a manual epoch version."""
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT version, epoch_hash, created_at, source_event, clauses_json "
+                "FROM manual_epoch_history WHERE version = ?",
+                (int(version),),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "version": int(row["version"]),
+            "epoch_hash": row["epoch_hash"],
+            "created_at": row["created_at"],
+            "source_event": row["source_event"],
+            "clauses": json.loads(row["clauses_json"]),
+        }
+
+    def load_ledger_snapshot(self) -> dict[str, Any]:
+        """Read both epoch states plus every clause/rule payload in ONE read transaction.
+
+        The returned snapshot is internally consistent: a concurrent writer committing
+        between the version read and the clause read cannot mix two ledger generations,
+        which is the invariant behind receipt-version / evidence consistency.
+        """
+        with self.connect() as conn:
+            conn.execute("BEGIN;")
+            try:
+                state_rows = conn.execute(
+                    "SELECT domain_key, version, epoch_hash, updated_at, payload_json "
+                    "FROM epoch_state"
+                ).fetchall()
+                clause_rows = conn.execute(
+                    "SELECT payload_json FROM manual_clauses ORDER BY clause_id"
+                ).fetchall()
+                rule_rows = conn.execute(
+                    "SELECT payload_json FROM acl_policies ORDER BY rule_id"
+                ).fetchall()
+                conn.execute("COMMIT;")
+            except Exception:
+                try:
+                    conn.execute("ROLLBACK;")
+                except Exception:
+                    pass
+                raise
+
+        states: dict[str, dict[str, Any]] = {}
+        for row in state_rows:
+            states[row["domain_key"]] = {
+                "domain_key": row["domain_key"],
+                "version": int(row["version"]),
+                "epoch_hash": row["epoch_hash"],
+                "updated_at": row["updated_at"],
+                "payload": json.loads(row["payload_json"]),
+            }
+        now_iso = utc_now_iso()
+        for domain_key in ("manual_epoch", "acl_epoch"):
+            if domain_key not in states:
+                states[domain_key] = {
+                    "domain_key": domain_key,
+                    "version": 0,
+                    "epoch_hash": compute_config_hash({"domain": domain_key, "version": 0}),
+                    "updated_at": now_iso,
+                    "payload": {},
+                }
+        return {
+            "manual": states["manual_epoch"],
+            "acl": states["acl_epoch"],
+            "clauses": [json.loads(r["payload_json"]) for r in clause_rows],
+            "rules": [json.loads(r["payload_json"]) for r in rule_rows],
+        }
+
+    def list_repeal_order_documents(self, status: str | None = None) -> list[dict[str, Any]]:
+        """Return persisted repeal-order documents, newest recorded first."""
+        sql = "SELECT document_json FROM repeal_orders"
+        params: tuple[Any, ...] = ()
+        if status is not None:
+            sql += " WHERE status = ?"
+            params = (str(status).upper(),)
+        sql += " ORDER BY created_at DESC, order_id ASC"
+        with self.connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [json.loads(r["document_json"]) for r in rows]
+
+    def get_repeal_order_document(self, order_id: str) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT document_json FROM repeal_orders WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+        return json.loads(row["document_json"]) if row is not None else None

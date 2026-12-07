@@ -51,6 +51,7 @@ class PipelineAuditReceipt:
     epoch_summary: dict[str, Any] = field(default_factory=dict)
     retrieval_summary: dict[str, Any] = field(default_factory=dict)
     work_order: dict[str, Any] = field(default_factory=dict)
+    manual_epoch_version: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -69,6 +70,7 @@ class PipelineAuditReceipt:
             "epoch_summary": dict(self.epoch_summary),
             "retrieval_summary": dict(self.retrieval_summary),
             "work_order": dict(self.work_order),
+            "manual_epoch_version": self.manual_epoch_version,
         }
 
 
@@ -83,6 +85,7 @@ class ReceiptReconcileReport:
     digest_tampered_ids: list[str] = field(default_factory=list)
     abolished_citation_leaks: list[str] = field(default_factory=list)
     recent_ledger_events: int = 0
+    review_queue: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -93,4 +96,5 @@ class ReceiptReconcileReport:
             "digest_tampered_ids": list(self.digest_tampered_ids),
             "abolished_citation_leaks": list(self.abolished_citation_leaks),
             "recent_ledger_events": self.recent_ledger_events,
+            "review_queue": dict(self.review_queue),
         }

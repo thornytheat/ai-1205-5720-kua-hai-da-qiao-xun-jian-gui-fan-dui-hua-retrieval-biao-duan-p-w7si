@@ -50,6 +50,19 @@
 - `epoch_state` 表维护 `manual_epoch` 与 `acl_epoch` 的单调版本号。
 - SQLite `BEGIN IMMEDIATE` 事务内校验 `current_version == expected_version`，不一致抛出 `StaleVersionError`（HTTP 409 `STALE_VERSION_CONFLICT`）。
 - 提交成功后更新 `epoch_hash`，同步清理 `bridge_section_acl`、`manual_epoch_pruner` 与 `span_hybrid_retriever` 内存缓存。
+- 每次 manual 域提交（发布/废止/废止单/撤回）同时向 `manual_epoch_history(version, epoch_hash, source_event, clauses_json)` 写入该版本全量条文快照，供回执版本-证据一致性核验与当时判定复现。
+
+### 2.6 废止单补录与既往工单复核 (`RepealOrder` / `ReviewQueueReport`)
+
+- 废止单契约 `RepealOrder(order_id, clause_ids[], family_ids[], invalidated_at, recorded_at, actor, reason, status, idempotency_key, content_hash, prior_states, applied_epoch_version, withdrawn_*)`；`order_id` 即幂等键，`content_hash = sha256({order_id, sorted(clause_ids), sorted(family_ids), invalidated_at})[:16]`。
+- 补录事务 `record_repeal_order_commit`：`BEGIN IMMEDIATE` 内先查 `repeal_orders`；同 `order_id` 且指纹一致 -> 直接回传已存单据、`idempotent_replay=True`、版本/事件/缓存均不变（并发同单由写锁串行化，仅一次生效）；同 `order_id` 指纹不一致 -> `RepealOrderConflictError`（HTTP 409 `REPEAL_ORDER_CONFLICT`）。新单将目标条文置 `ABOLISHED` 且 `effective_to = invalidated_at`（仍校验半开区间合法），推进 `manual_epoch`、写 `ledger_events(RECORD_REPEAL_ORDER)` 与 epoch history、插入 `repeal_orders`。
+- 撤回事务 `withdraw_repeal_order_commit`：单据不存在 -> `RepealOrderNotFoundError`（HTTP 404 `REPEAL_ORDER_NOT_FOUND`）；已 `WITHDRAWN` -> 幂等返回。撤回时先把单据列状态置 `WITHDRAWN`，再对每个目标条文按**全部**关联废止单重算废止字段：仍有 `APPLIED` 单则保持 `ABOLISHED` 且 `effective_to = min(invalidated_at)`；无生效单则恢复最早一单 `prior_states` 记录的基线 `(status, effective_to)`。随后推进版本、写 `WITHDRAW_REPEAL_ORDER` 事件与 history 并失效下游缓存。
+- 复核裁定 `adjudicate_review_queue(store)`：遍历 `audit_receipts` 中 `verdict == ISSUED` 且含 `grounded_citations` 的回执，以 `receipt.as_of_iso` 为工单判定时点 `T`，对每条引文取当前 `manual_clauses` 中该 clause 的区间 `[effective_from, effective_to)` 判定覆盖性：
+  - `T >= effective_to` 且存在生效废止单 `invalidated_at <= T` -> `REPEAL_BACKDATED_BEFORE_ISSUANCE`，优先级 `CRITICAL`（倒填失效早于签发，依据自始丧失）；
+  - 区间不覆盖但无倒填归因 -> `BASIS_NOT_EFFECTIVE_AT_ISSUANCE`，`HIGH`；引文条文已不在账本 -> `CITED_CLAUSE_MISSING_FROM_LEDGER`，`HIGH`；
+  - 区间覆盖 `T` 但当前时刻已失效 -> `BASIS_ABOLISHED_AFTER_ISSUANCE`，默认不入队（`include_subsequent=True` 时以 `NORMAL` 返回），保证清单只回答“签发时依据是否已丧失”。
+- 报告 `ReviewQueueReport` 含 `review_required_count/critical_count/high_count/normal_count` 与按 `(priority, issued_at, receipt_id)` 确定性排序的 `items`；每个 item 含逐引文 `CitationReview`（归因废止单、倒填标记、证据匹配）与 `reproduction`（基于 `receipt.manual_epoch_version` 对应 history 快照重算半开有效性并校验 `manual_version`、`clause.text[start:end]` 与摘录包含关系）。清单为纯派生视图：撤回后重算即更新，`audit_receipts` 与原始回执不被修改，可经 `GET /api/v1/bridge/receipts/{receipt_id}` 回查。
+- 并发一致性：`BridgeInspectionPipeline.ask_inspection` 通过 `BridgeSQLiteStore.load_ledger_snapshot()` 在单个读事务内取得 epoch 状态与全部条文/ACL payload，回执记录的 `manual_epoch_hash/manual_epoch_version` 与引文取证内容来自同一快照代际。
 
 ## 3. 退化与错误原因码
 
@@ -64,3 +77,10 @@
 | `OOD_REJECTED` | 分布外查询或低相关性触发能量拒识 | `REJECTED` |
 | `CITATION_UNGROUNDED` | 引文切片无法回溯原文或偏移错位 | `REJECTED` |
 | `STALE_VERSION_CONFLICT` | 账本提交携带过期版本号 | 回滚并拒绝 |
+| `REPEAL_ORDER_CONFLICT` | 同一废止单号以不同效应指纹（目标/失效日）重试 | HTTP 409，拒绝第二次生效 |
+| `REPEAL_ORDER_NOT_FOUND` | 撤回/查询的废止单号不存在 | HTTP 404 |
+| `RECEIPT_NOT_FOUND` | 按回执号回查的签发记录不存在 | HTTP 404 |
+| `REPEAL_BACKDATED_BEFORE_ISSUANCE` | 倒填失效日不晚于工单判定时点，签发依据自始丧失 | 旧工单进入 CRITICAL 复核清单 |
+| `BASIS_NOT_EFFECTIVE_AT_ISSUANCE` | 引文区间在工单判定时点未覆盖（非倒填归因） | 旧工单进入 HIGH 复核清单 |
+| `CITED_CLAUSE_MISSING_FROM_LEDGER` | 回执引文条文在当前账本中缺失 | 旧工单进入 HIGH 复核清单 |
+| `BASIS_ABOLISHED_AFTER_ISSUANCE` | 签发时依据有效、其后才失效 | 默认不列入追溯复核，`include_subsequent` 时 NORMAL 提示 |

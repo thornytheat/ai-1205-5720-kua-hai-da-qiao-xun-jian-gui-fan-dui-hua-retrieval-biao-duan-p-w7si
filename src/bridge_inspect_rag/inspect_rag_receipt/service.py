@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from bridge_inspect_rag.bridge_section_acl.contracts import AclEvaluationDecision
 from bridge_inspect_rag.cable_stay_resolver.contracts import ResolvedStayQuery
@@ -27,6 +27,9 @@ class InspectRagReceiptService:
     def __init__(self, store: BridgeSQLiteStore) -> None:
         self.store = store
         self._ledger_audit_log: list[LedgerAuditRecord] = []
+        # Optional hook wired by the pipeline/M6 facade so reconciliation can embed the
+        # derived repeal-driven review queue without M7 importing the M6 subpackage.
+        self.review_queue_provider: Callable[[], dict[str, Any]] | None = None
 
     def record_pipeline_receipt(
         self,
@@ -104,7 +107,23 @@ class InspectRagReceiptService:
 
     def reconcile_receipts(self, limit: int = 100) -> ReceiptReconcileReport:
         """Verify stored receipt integrity and confirm zero abolished clause leaks."""
-        return reconcile_stored_receipts(self.store, limit=limit)
+        review_queue: dict[str, Any] | None = None
+        if self.review_queue_provider is not None:
+            try:
+                review_queue = self.review_queue_provider()
+            except Exception:
+                review_queue = None
+        if review_queue is None:
+            # Standalone usage (receipt service wired without the full pipeline): derive
+            # the repeal-driven review queue directly from the shared SQLite store via a
+            # lazy import to keep the M7 -> M6 package DAG acyclic at import time.
+            try:
+                from bridge_inspect_rag.bridge_doc_ledger.review_queue import adjudicate_review_queue
+
+                review_queue = adjudicate_review_queue(self.store, limit=limit).to_dict()
+            except Exception:
+                review_queue = {}
+        return reconcile_stored_receipts(self.store, limit=limit, review_queue=review_queue)
 
     def list_recent_receipts(self, limit: int = 20) -> list[dict[str, Any]]:
         return self.store.list_receipts(limit=limit)

@@ -46,6 +46,24 @@ def build_parser() -> argparse.ArgumentParser:
     rev_p.add_argument("--effective-to", required=True)
     rev_p.add_argument("--actor", default="cli_safety_director")
 
+    repeal_p = sub.add_parser("repeal", help="Back-fill a repeal order (废止单) idempotently by order id")
+    repeal_p.add_argument("--order-id", required=True, help="废止单号 (stable idempotency key)")
+    repeal_p.add_argument("--clause-id", action="append", default=[], help="Target clause id (repeatable)")
+    repeal_p.add_argument("--clause-ids", default="", help="Comma-separated target clause ids")
+    repeal_p.add_argument("--invalidated-at", required=True, help="Back-dated invalidation instant (ISO-8601)")
+    repeal_p.add_argument("--actor", default="cli_safety_director")
+    repeal_p.add_argument("--reason", default="cli_repeal_order")
+    repeal_p.add_argument("--expected-version", type=int, default=None)
+
+    repeal_w_p = sub.add_parser("repeal-withdraw", help="Withdraw a repeal order and refresh the review queue")
+    repeal_w_p.add_argument("--order-id", required=True)
+    repeal_w_p.add_argument("--actor", default="cli_safety_director")
+    repeal_w_p.add_argument("--reason", default="cli_repeal_withdraw")
+    repeal_w_p.add_argument("--expected-version", type=int, default=None)
+
+    sub.add_parser("repeal-list", help="List recorded repeal orders and their lifecycle status")
+    sub.add_parser("review", help="Adjudicate and print the prior-work-order review queue")
+
     return parser
 
 
@@ -72,6 +90,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "retriever": pipeline.retriever.cache_stats(),
                 },
                 "reconcile": pipeline.receipts.reconcile_receipts().to_dict(),
+                "review_queue": pipeline.review_queue().to_dict(),
+            }
+        elif args.command == "review":
+            result = pipeline.review_queue().to_dict()
+        elif args.command == "repeal-list":
+            result = {
+                "repeal_orders": [order.to_dict() for order in pipeline.list_repeal_orders()],
+                "count": len(pipeline.list_repeal_orders()),
             }
         elif args.command == "ask":
             receipt = pipeline.ask_inspection(
@@ -100,6 +126,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 clause_id=args.clause_id,
                 effective_to=args.effective_to,
                 actor=args.actor,
+            )
+            result = mut.to_dict()
+        elif args.command == "repeal":
+            clause_ids = list(args.clause_id or [])
+            if args.clause_ids:
+                clause_ids.extend(
+                    part.strip() for part in args.clause_ids.replace(";", ",").split(",") if part.strip()
+                )
+            mut = pipeline.record_repeal_order(
+                {
+                    "order_id": args.order_id,
+                    "clause_ids": clause_ids,
+                    "invalidated_at": args.invalidated_at,
+                    "actor": args.actor,
+                    "reason": args.reason,
+                },
+                expected_version=args.expected_version,
+            )
+            result = mut.to_dict()
+        elif args.command == "repeal-withdraw":
+            mut = pipeline.withdraw_repeal_order(
+                args.order_id,
+                actor=args.actor,
+                reason=args.reason,
+                expected_version=args.expected_version,
             )
             result = mut.to_dict()
         else:

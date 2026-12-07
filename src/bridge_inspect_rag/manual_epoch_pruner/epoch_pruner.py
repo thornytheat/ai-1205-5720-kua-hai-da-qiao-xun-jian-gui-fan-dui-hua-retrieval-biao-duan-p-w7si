@@ -90,6 +90,7 @@ def prune_clauses_at_epoch(
     as_of_iso: str,
     manual_epoch_hash: str,
     cache_hit: bool = False,
+    manual_epoch_version: int = 0,
 ) -> EpochPruneReport:
     """Filter manual clauses to only those active at as_of_iso under half-open semantics."""
     as_of_utc = parse_utc_timestamp(as_of_iso)
@@ -149,4 +150,5 @@ def prune_clauses_at_epoch(
         active_count=len(active),
         abolished_count=abolished_count,
         cache_hit=cache_hit,
+        manual_epoch_version=int(manual_epoch_version or 0),
     )

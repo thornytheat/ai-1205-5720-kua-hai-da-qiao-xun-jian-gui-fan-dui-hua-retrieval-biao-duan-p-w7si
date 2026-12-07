@@ -48,6 +48,7 @@ class ManualEpochPrunerService:
         clauses: Sequence[ManualClauseRecord | dict[str, Any]],
         as_of_iso: str,
         manual_epoch_hash: str,
+        manual_epoch_version: int = 0,
     ) -> EpochPruneReport:
         """Return only active, non-abolished clauses at as_of_iso with overlap conflict traces."""
         key = (manual_epoch_hash, as_of_iso.strip())
@@ -63,6 +64,7 @@ class ManualEpochPrunerService:
                 active_count=cached.active_count,
                 abolished_count=cached.abolished_count,
                 cache_hit=True,
+                manual_epoch_version=cached.manual_epoch_version or manual_epoch_version,
             )
 
         parsed = [self._coerce_clause(item) for item in clauses]
@@ -71,6 +73,7 @@ class ManualEpochPrunerService:
             as_of_iso=as_of_iso,
             manual_epoch_hash=manual_epoch_hash,
             cache_hit=False,
+            manual_epoch_version=manual_epoch_version,
         )
         self._cache[key] = report
         return report
